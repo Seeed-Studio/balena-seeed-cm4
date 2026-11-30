@@ -12,83 +12,33 @@ do_deploy:append() {
         echo "avoid_warnings=1" >>${DEPLOYDIR}/bootfiles/config.txt
     fi
 
-    # No spi0 on reComputer-R100x: its overlay (V1.1 default) routes
-    # GPIO8-11 to UART4 for RS485_3 and moves the TPM to spi1. spi0 would
-    # claim GPIO7-11 as well; bcm2835 pinctrl is not strict, so whichever
-    # driver muxes last wins, and spi-bcm2835 (a module) loads after the
-    # built-in PL011, taking the pins from RS485_3. meta-seeed-cm4's own
-    # config.txt rules exclude R100x for the same reason.
-    if ! ${@bb.utils.contains('MACHINE', 'seeed-recomputer-r2x', 'true', 'false', d)} \
-        && ! ${@bb.utils.contains('MACHINE', 'seeed-recomputer-r22', 'true', 'false', d)} \
-        && ! ${@bb.utils.contains('MACHINE', 'seeed-recomputer-r100x', 'true', 'false', d)} ; then
-        echo "dtparam=spi=on" >> ${DEPLOYDIR}/bootfiles/config.txt
+    # Board lines (the Seeed overlay and the buses/parameters the board
+    # needs) come from meta-seeed-cm4's SEEED_BOARD_CONFIG, the same list
+    # the standalone meta-seeed-cm4 images write, so a board fix made
+    # there reaches balenaOS too. Only balenaOS choices are added below.
+    for line in ${SEEED_BOARD_CONFIG}; do
+        echo "$line" >> ${DEPLOYDIR}/bootfiles/config.txt
+    done
+
+    # disable-bt gives the PL011 to GPIO14/15, the Type-C debug UART of
+    # these boards (CH343 on R100x/R110x), so serial0 and the console are
+    # ttyAMA0. Bluetooth on CM4 modules with wireless is lost; Raspberry
+    # Pi OS instead keeps Bluetooth on the PL011 and puts the console on
+    # the mini-UART.
+    if [ "${MACHINE}" = "seeed-recomputer-r100x" ] \
+        || [ "${MACHINE}" = "seeed-recomputer-r110x" ] \
+        || [ "${MACHINE}" = "seeed-reterminal" ]; then
+        echo "dtoverlay=disable-bt" >> ${DEPLOYDIR}/bootfiles/config.txt
     fi
 
-	# Device-specific configurations
-	if [ "${MACHINE}" = "seeed-reterminal-DM" ]; then
-		# Use the Seeed reTerminal DM device tree overlay
-		echo "dtoverlay=reTerminal-DM" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# Enable I2C3 overlay for reTerminal DM
-		echo "dtoverlay=i2c3" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# Enable VC4 KMS overlay for display
-		echo "dtoverlay=vc4-kms-v3d-pi4" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# Enable I2S for audio
-		echo "dtparam=i2s=on" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# Enable I2C_VC for touch
-		echo "dtparam=i2c_vc=on" >> ${DEPLOYDIR}/bootfiles/config.txt
-	elif [ "${MACHINE}" = "seeed-reterminal" ]; then
-		# Use the Seeed reTerminal device tree overlay
-		# disable-bt frees the PL011 on GPIO14/15 (the Type-C debug UART)
-		# so serial0 aliases it for the getty, matching the r100x flow.
-		echo "dtoverlay=reTerminal" >> ${DEPLOYDIR}/bootfiles/config.txt
-		echo "dtoverlay=disable-bt" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# Enable I2C3 overlay for reTerminal
-		echo "dtoverlay=i2c3" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# Enable VC4 KMS overlay for display
-		echo "dtoverlay=vc4-kms-v3d-pi4" >> ${DEPLOYDIR}/bootfiles/config.txt
-	elif [ "${MACHINE}" = "seeed-recomputer-r100x" ]; then
-		# Use the Seeed reComputer R100x device tree overlay defaulting to v1.1
-        echo "dtparam=i2c_arm=on" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# The vc4-kms-v3d,cma-320 overlay previously set through VC4DTBO
-		# dies at kernel entry on the 1GiB CM4: the 320MiB CMA reservation
-		# leaves the kernel without usable memory.
-		#
-		# reComputer-R100x.dtbo is the seeed-linux-dtoverlays overlay, the
-		# same file the standalone meta-seeed-cm4 image and Raspberry Pi OS
-		# load. Keep the overlay name dot-free and the line short: the
-		# firmware uses a dotted name verbatim (no .dtbo appended) and was
-		# seen to skip a 36-char dtoverlay line (verified with dtdebug=1).
-		# No uart2/i2c0 parameter: the overlay default is the v1.1 wiring
-		# used by these units (PCA9535 on i2c5, LEDs/beeper on the expander).
-		echo "dtoverlay=reComputer-R100x" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# disable-bt frees the PL011 on GPIO14/15 (the Type-C CH343 debug
-		# port) so serial0 aliases it for the getty, same choice as
-		# reTerminal/R110x.
-		echo "dtoverlay=disable-bt" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# Enable I2C overlays
-		# echo "dtoverlay=i2c0" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# echo "dtoverlay=i2c1" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# echo "dtoverlay=i2c3" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# echo "dtoverlay=i2c6" >> ${DEPLOYDIR}/bootfiles/config.txt
-	elif [ "${MACHINE}" = "seeed-recomputer-r110x" ]; then
-		# Use the Seeed reComputer R110x device tree overlay v1.0
-		# disable-bt frees the PL011 on GPIO14/15 (the Type-C debug UART)
-		# so serial0 aliases it for the getty, matching the r100x flow.
-        echo "dtparam=i2c_arm=on" >> ${DEPLOYDIR}/bootfiles/config.txt
-		echo "dtoverlay=reComputer-R110x" >> ${DEPLOYDIR}/bootfiles/config.txt
-		echo "dtoverlay=disable-bt" >> ${DEPLOYDIR}/bootfiles/config.txt
-	elif [ "${MACHINE}" = "seeed-recomputer-r2x" ]; then
-		# Use the Seeed reComputer R2x device tree overlay
-		echo "dtoverlay=reComputer-R2x-base" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# Enable I2C overlays
-		# echo "dtoverlay=i2c0" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# echo "dtoverlay=i2c1" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# echo "dtoverlay=i2c3" >> ${DEPLOYDIR}/bootfiles/config.txt
-		# echo "dtoverlay=i2c6" >> ${DEPLOYDIR}/bootfiles/config.txt
-	elif [ "${MACHINE}" = "seeed-recomputer-r22" ]; then
-		# Use the Seeed reComputer R22 device tree overlay
-		echo "dtoverlay=reComputer-R22" >> ${DEPLOYDIR}/bootfiles/config.txt
-	fi
+    # KMS for the DSI panels of reTerminal and reTerminal DM. The boxes
+    # (R100x/R110x/reRouter) go without: vc4-kms-v3d,cma-320 died at kernel
+    # entry on 1GiB CM4 modules, the CMA reservation leaving the kernel
+    # without usable memory.
+    if [ "${MACHINE}" = "seeed-reterminal" ] \
+        || [ "${MACHINE}" = "seeed-reterminal-DM" ]; then
+        echo "dtoverlay=vc4-kms-v3d-pi4" >> ${DEPLOYDIR}/bootfiles/config.txt
+    fi
 }
 
 do_deploy:append:fincm3() {
