@@ -8,10 +8,16 @@
 # The firmware-loaded DTB with config.txt overlays applied is taken from
 # ${fdtcontroladdr}.
 # As on reTerminal-DM, config.txt does not disable Bluetooth, so the PL011
-# (ttyAMA0) stays the BT HCI UART and GPIO14/15 carry the mini-UART
-# (serial0).
+# (ttyAMA0) stays the BT HCI UART and GPIO14/15 carry the mini-UART.
+# These bootargs replace the firmware's command line, so two things the
+# firmware would add for the mini-UART are spelled out here:
+# - console=ttyS0, not serial0: only the firmware rewrites serial0.
+# - 8250.nr_uarts=1: the RPi kernel is built with
+#   SERIAL_8250_RUNTIME_UARTS=0, so without it the 8250 driver does not
+#   register at all, the mini-UART probe fails with -EINVAL and the serial
+#   port goes silent after earlycon, with no login getty.
 mmc dev 0
 load mmc 0:1 0x10000000 /Image
-setenv bootargs earlycon=uart8250,mmio32,0xfe215040 console=serial0,115200n8 console=tty1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait net.ifnames=0 cgroup_enable=memory
+setenv bootargs earlycon=uart8250,mmio32,0xfe215040 console=ttyS0,115200n8 console=tty1 8250.nr_uarts=1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait net.ifnames=0 cgroup_enable=memory
 fdt addr ${fdtcontroladdr}
 booti 0x10000000 - ${fdtcontroladdr}
