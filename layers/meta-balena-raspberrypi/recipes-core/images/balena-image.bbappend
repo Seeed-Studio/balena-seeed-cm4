@@ -16,8 +16,8 @@ do_resin_boot_dirgen_and_deploy[depends] += "${@'seeed-linux-dtoverlays:do_deplo
 
 # wrynose-era rootfs binaries are larger than the kirkstone-era cap
 IMAGE_ROOTFS_MAXSIZE = "786432"
-# r100x additionally stages the kernel bundle in resin-boot (the 1-bootfiles
-# update hook syncs it to the boot partition on OS updates)
+# The CM4 boards needed more while the earlier boot flow also staged the
+# kernel bundle in resin-boot for the boot partition; kept as headroom
 IMAGE_ROOTFS_MAXSIZE:seeed-recomputer-r100x = "917504"
 IMAGE_ROOTFS_MAXSIZE:seeed-recomputer-r110x = "917504"
 IMAGE_ROOTFS_MAXSIZE:seeed-reterminal = "917504"

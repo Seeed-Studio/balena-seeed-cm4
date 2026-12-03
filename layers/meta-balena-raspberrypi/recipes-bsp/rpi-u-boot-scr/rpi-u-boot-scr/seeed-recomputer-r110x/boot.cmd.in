@@ -1,13 +1,35 @@
-# Self-contained boot flow for Seeed reComputer-R100x (CM4).
-# The kernel bundle (Image + bundled initramfs) is staged on the FAT boot
-# partition as /Image by the machine configuration. The firmware has already
-# loaded the DTB with the config.txt overlays applied, which u-boot exposes
-# at ${fdtcontroladdr}. This flow deliberately avoids the resin environment
-# machinery so it works with an unpatched u-boot from OE-core.
-mmc dev 0
-# Load at a 2MB-aligned address in upper memory: the 6.12 kernel fails to
-# come up when u-boot relocates it from the low kernel_addr_r (0x80000).
-load mmc 0:1 0x10000000 /Image
-setenv bootargs earlycon=pl011,mmio32,0xfe201000 console=ttyAMA0,115200 console=tty1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait net.ifnames=0 cgroup_enable=memory
-fdt addr ${fdtcontroladdr}
-booti 0x10000000 - ${fdtcontroladdr}
+# balenaOS A/B boot flow for Seeed reComputer R110x (CM4). Runs on OE-core's
+# unmodified u-boot 2026.01 plus the balena resin environment
+# (resin-u-boot.bbclass, see recipes-bsp/u-boot/u-boot_%.bbappend).
+#
+# resin_set_kernel_root picks the root partition from resinOS_uEnv.txt
+# (written by the hostapp-update hooks), counts boots of a fresh update in
+# bootcount.env and falls back to the previous root after OS_BOOTCOUNT_LIMIT
+# failed boots, and sets resin_kernel_root to root=UUID=<that partition>.
+# The UUID is what the balena udev rules use to tell the active root from
+# the inactive one (/dev/disk/by-state/*), which hostapp-update needs.
+#
+# The kernel bundle (Image + bundled initramfs) is loaded from that root's
+# /boot, so a rollback also rolls back the kernel. Load it at a 2MB-aligned
+# address in upper memory: the 6.12 kernel fails to come up when u-boot
+# relocates it from the low kernel_addr_r (0x80000). resin_kernel_load_addr
+# is only the scratch buffer the env files are read into.
+#
+# The firmware has already loaded the DTB with the config.txt overlays
+# applied, which u-boot exposes at ${fdtcontroladdr}.
+setenv resin_kernel_load_addr 0x10000000
+run resin_set_kernel_root
+if load ${resin_dev_type} ${resin_dev_index}:${resin_root_part} 0x10000000 /boot/@@KERNEL_IMAGETYPE@@; then
+	setenv bootargs earlycon=pl011,mmio32,0xfe201000 console=ttyAMA0,115200 console=tty1 ${resin_kernel_root} rootfstype=ext4 rootwait net.ifnames=0 cgroup_enable=memory ${extra_os_cmdline} ${extra_os_firmware_class_path}
+	fdt addr ${fdtcontroladdr}
+	booti 0x10000000 - ${fdtcontroladdr}
+fi
+# Only reached when the kernel could not be loaded or booti returned. Reset
+# rather than stopping at the u-boot prompt (silent and keyed in production
+# images): the next boot of a fresh update counts against OS_BOOTCOUNT_LIMIT,
+# so a broken update rolls back on its own. Without this check booti ran on
+# whatever was left at 0x10000000 and the board only reset after a
+# synchronous abort.
+echo "ERROR: cannot boot /boot/@@KERNEL_IMAGETYPE@@ from ${resin_dev_type} ${resin_dev_index}:${resin_root_part}, resetting in 5 seconds"
+sleep 5
+reset
